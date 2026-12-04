@@ -2,10 +2,11 @@
 
 [![ci](https://github.com/AstDen/dsh-mesh-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/AstDen/dsh-mesh-toolkit/actions/workflows/ci.yml)
 
-> **1.3.1** · packages: mesh-build 1.3.1 · mesh-stl 1.3.1 · sim-core 1.3.1
+> **1.5.0** · packages: mesh-build 1.5.0 · mesh-stl 1.5.0 · sim-core 1.3.1
 > host-only plugins distilled from the `Mesh_3D_pore_scale` project. Build a
 > watertight STL, turn it into a checked OpenFOAM mesh, then package it as an
-> OpenFOAM case plus an ANSYS/Fluent `.msh`. Twelve tools, 40 searchable knowledge
+> OpenFOAM case plus an ANSYS/Fluent `.msh`, or describe a pseudo-2D plate and get a
+> one-cell-thick 2D case. Fourteen tools, 40 searchable knowledge
 > cards in the merged catalogue, no build step. Meshing routes adapt to OpenFOAM.com **or** OpenFOAM.org.
 > Every checked case carries a `handoff.json` (schema `mesh-handoff/1`) for a solver-side workbench,
 > and the optional `meshToolkit` service (`apiVersion: 1`) lets one call mesh, gate and deliver.
@@ -14,7 +15,7 @@
 |---|---|---|
 | [`sim-core/`](sim-core/) | config layering, `sim-project.json`, path resolver, checkMesh parser, JS quality gate, passports, shared cards | library, no tools |
 | [`mesh-stl/`](mesh-stl/) | STL families and portable primitives, in-plugin JS contract QA (python `stl_qa.py` as parity reference), cleanup, passport row | `stl_hints` · `stl_generate` · `stl_check` |
-| [`mesh-build/`](mesh-build/) | snappyHexMesh / cfMesh / gmsh route D on any OpenFOAM build, tutorial-case runner, JS quality gate, mesh passport, OF+Fluent delivery, capability matrix, patch roles, feedback-driven revisions, y+ layers, surface fidelity | `mesh_hints` · `mesh_build` · `mesh_tutorial` · `mesh_check` · `mesh_deliver` · `mesh_capabilities` · `mesh_patch_types` · `mesh_revise` · `mesh_first_layer` · `mesh_surface_check` |
+| [`mesh-build/`](mesh-build/) | snappyHexMesh / cfMesh / gmsh route D on any OpenFOAM build, tutorial-case runner, JS quality gate, mesh passport, OF+Fluent delivery, capability matrix, patch roles, feedback-driven revisions, y+ layers, surface fidelity | `mesh_hints` · `mesh_build` · `mesh_tutorial` · `mesh_check` · `mesh_deliver` · `mesh_capabilities` · `mesh_patch_types` · `mesh_revise` · `mesh_first_layer` · `mesh_surface_check` · `mesh_interview` |
 
 Thin wrappers over the project's real generators and OpenFOAM binaries. No invented
 metrics: every number comes from a real run, full logs stay on disk, the tool returns
@@ -32,7 +33,7 @@ in 25.5 s from the release tarball).
 Validated on **OpenFOAM.com v2512**, **v2606** and **OpenFOAM.org v14**, **ParaView 6.2.1**,
 **gmsh 4.15.2**, **CadQuery 2.8.0**, Node 24.
 
-**13 tools · 57 cards in files / 57 unique ids in the merged `mesh_hints` catalogue · 12 in `stl_hints` · 2 skills · 3 services · smoke and live tested**
+**14 tools · 57 cards in files / 57 unique ids in the merged `mesh_hints` catalogue · 12 in `stl_hints` · 2 skills · 3 services · smoke and live tested**
 
 ## 60 seconds
 
@@ -194,12 +195,13 @@ text, because `checkMesh` exits 0 even on `Failed N mesh checks`. `foam.js` reso
 named installation and `withFoam()` binds one to a single tool call.
 
 **mesh-stl** — families `fcc-cell`, `channel-spheres`, `double-layer-burner`,
-`packing`, `cad-porous`, plus portable `primitive` (box / sphere / cylinder written in
+`packing`, `cad-porous`, `pseudo2d-slab` (a pseudo-2D plate: circles, squares, pentagons
+and hexagons, band/graded/random packings with a no-touch guarantee), plus portable `primitive` (box / sphere / cylinder written in
 plain JS, no Python, no project data). `geometry.scriptRoots` keeps generators outside
 the project; presets resolve from `@package/...`. `stl_generate` runs the real
 generator and QA-verifies every output; `stl_check` cleans and registers.
 
-**mesh-build** — routes `snappy`, `cfmesh`, `gmsh`, `check`, `ops`, `blockmesh`; `mesh_build` with
+**mesh-build** — routes `snappy`, `pseudo2d`, `cfmesh`, `gmsh`, `check`, `ops`, `blockmesh`; `mesh_build` with
 `scaffold: true` writes a runnable snappy case plus `case-manifest.json`, otherwise
 builds an existing case; the scaffold takes `domain` modes, `targetCells`, `refinementRegions`,
 `nCellsBetweenLevels` and — when no `locationInMesh` is given — picks a fluid point itself

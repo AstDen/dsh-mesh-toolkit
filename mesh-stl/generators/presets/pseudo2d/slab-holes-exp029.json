@@ -1,0 +1,118 @@
+{
+  "comment": "pseudo-2D slab эталона exp-029: 25 сквозных отверстий d2 мм в плите 0.5 x 1.4 x 64.196907 мм. Геометрия восстановлена из STL по площадям/объёмам (PLAN-pseudo2d-route §1.2.1): тела перпендикулярны плите, центры лежат на плоскостях y=0 и y=1.4, поэтому в плите остаётся половина каждого тела. Единицы — мм.",
+  "schema": "pseudo2d/1",
+  "task": "slab-holes",
+  "plate": {
+    "thickness_mm": 0.5,
+    "width_mm": 1.4,
+    "length_mm": 64.196907
+  },
+  "holes": {
+    "shape": "circle",
+    "diameter_mm": 2.0,
+    "angle_deg": 0.0,
+    "count": 25,
+    "first_z_mm": 3.0,
+    "pitch_z_mm": 2.424871,
+    "y_rule": "alternate",
+    "y_values_mm": [
+      0.0,
+      1.4
+    ],
+    "hint": "центр на краю y => половинка тела; при pitch_z ~ 2.4249 соседние пятна не пересекаются (зазор ~0.4249 мм)"
+  },
+  "expected": {
+    "solid_volume_mm3": 19.634954,
+    "fluid_zone_volume_mm3": 25.302881,
+    "wall_area_mm2": 39.269908,
+    "cap_area_per_plane_mm2": 39.269908,
+    "fluid_area_per_plane_mm2": 50.605762,
+    "plane_area_mm2": 89.87567,
+    "stl_files": [
+      "fluid_zone",
+      "fluid_to_solid",
+      "back_side_fluid",
+      "back_side_solid",
+      "front_side_fluid",
+      "front_side_solid",
+      "inlet_fluid",
+      "outlet_fluid",
+      "symmetry_fluid",
+      "symmetry_solid"
+    ],
+    "measured_stl": {
+      "fluid_zone_volume_mm3": 25.310768,
+      "fluid_zone_area_mm2": 181.105945,
+      "fluid_to_solid_area_mm2": 39.265961,
+      "back_side_fluid_area_mm2": 50.621537,
+      "front_side_fluid_area_mm2": 50.621537,
+      "back_side_solid_area_mm2": 39.254135,
+      "symmetry_fluid_area_mm2": 39.19691,
+      "triangles": {
+        "fluid_zone": 6512,
+        "fluid_to_solid": 3200,
+        "back_side_fluid": 1627,
+        "front_side_fluid": 1627,
+        "back_side_solid": 1575,
+        "symmetry_fluid": 54
+      }
+    },
+    "note": "expected — аналитика; measured_stl — фактически измеренное по STL эталона (разница до 0.04 % — тесселяция дуг)"
+  },
+  "mesh": {
+    "units": "mm",
+    "background": [
+      3,
+      6,
+      202
+    ],
+    "levels": {
+      "planes": [
+        2,
+        2
+      ],
+      "fluid_to_solid": [
+        2,
+        3
+      ],
+      "fluid_zone_inside": [
+        2,
+        2
+      ]
+    },
+    "layers": {
+      "patch_regex": "fluid_to_solid_particle.*",
+      "n_surface_layers": 3,
+      "expansion_ratio": 1.5,
+      "final_layer_thickness": 1.0,
+      "min_thickness_mm": 0.0001
+    },
+    "extrusion": {
+      "mode": "two-stage-1cell",
+      "thickness_mm": 0.1,
+      "nLayers": 1,
+      "mergeFaces": false
+    }
+  },
+  "quality": {
+    "profile": "project",
+    "snappy_min_vol_mm3": 1e-07,
+    "gate_min_vol_mm3": 1e-06
+  },
+  "run": {
+    "foam": "com2506",
+    "np": 1
+  },
+  "reference": {
+    "experiment": "experiments/exp-029_pseudo2d-slab",
+    "three_d_cells": 249404,
+    "three_d_layers": [
+      17760,
+      17760
+    ],
+    "two_d_cells": 21362,
+    "two_d_fluid_cells": 16846,
+    "regions": 26,
+    "gate_max_non_ortho_deg": 47.99128
+  }
+}

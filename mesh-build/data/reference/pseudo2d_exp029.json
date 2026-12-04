@@ -1,0 +1,158 @@
+{
+  "schema": "pseudo2d-reference/1",
+  "comment": "Эталон pseudo-2D маршрута: exp-029 (плита 0.5 x 1.4 x 64.196907 мм, 25 сквозных полуцилиндров d2 мм). Числа НЕ выдуманы: stl-* измерены заново stl_check (js) 2026-12-04 по STL каталога case_mm_from_params/constant/triSurface, меш-числа — из experiments/exp-029_pseudo2d-slab/metrics.csv и params.json. analytic — вычислено из geometry, тест обязан сходиться с ним и с measured.",
+  "source": {
+    "experiment": "experiments/exp-029_pseudo2d-slab",
+    "params": "experiments/exp-029_pseudo2d-slab/params.json",
+    "metrics": "experiments/exp-029_pseudo2d-slab/metrics.csv",
+    "readme": "experiments/exp-029_pseudo2d-slab/README.md",
+    "stl_dir": "experiments/exp-029_pseudo2d-slab/case_mm_from_params/constant/triSurface",
+    "measured_at": "2026-12-04",
+    "measured_with": "stl_check (engine js) + openfoam_stl_inspect"
+  },
+  "units": "mm",
+  "foam": {
+    "distribution": "com",
+    "version": "v2506",
+    "bashrc": "/usr/lib/openfoam/openfoam2506/etc/bashrc",
+    "np_reference": 1
+  },
+  "geometry": {
+    "task": "slab-holes",
+    "plate": {
+      "thickness": 0.5,
+      "width": 1.4,
+      "length": 64.196907,
+      "x": [0, 0.5],
+      "y": [0, 1.4],
+      "z": [0, 64.196907]
+    },
+    "holes": {
+      "shape": "circle",
+      "diameter": 2.0,
+      "radius": 1.0,
+      "count": 25,
+      "rows_y": 1,
+      "angle_deg": 0,
+      "axis": "x (перпендикулярно плите)",
+      "first_z": 3.0,
+      "pitch_z": 2.424871,
+      "last_z": 61.196907,
+      "y_rule": "alternate",
+      "centres_y": [0.0, 1.4],
+      "note": "центр каждого тела лежит на плоскости y=0 или y=1.4, поэтому в плите остаётся половина тела; наклон 60° из Blender-скрипта в STL не проявился"
+    },
+    "background_cells": [3, 6, 202]
+  },
+  "analytic": {
+    "plate_volume": 44.937834899999996,
+    "plane_area": 89.8756698,
+    "solid_volume": 19.634954084936208,
+    "wall_area": 39.269908169872416,
+    "cap_area_per_plane": 39.269908169872416,
+    "fluid_area_per_plane": 50.605761630127584,
+    "fluid_volume": 25.302880815063784,
+    "inlet_area": 0.7,
+    "symmetry_fluid_area": 39.196907,
+    "symmetry_solid_area": 25.0,
+    "fluid_zone_area": 181.0783384301276
+  },
+  "stl": {
+    "files": [
+      "fluid_zone",
+      "fluid_to_solid",
+      "back_side_fluid",
+      "back_side_solid",
+      "front_side_fluid",
+      "front_side_solid",
+      "inlet_fluid",
+      "outlet_fluid",
+      "symmetry_fluid",
+      "symmetry_solid"
+    ],
+    "watertight": ["fluid_zone"],
+    "open_sheets_note": "все листовые STL не watertight — это норма контракта пакета, а не ошибка QA",
+    "measured": {
+      "fluid_zone": { "triangles": 6512, "area": 181.1059457486474, "volume": 25.31076855488398, "bodies": 1, "watertight": true },
+      "fluid_to_solid": { "triangles": 3200, "area": 39.2659616491111, "bodies": 25, "watertight": false },
+      "back_side_fluid": { "triangles": 1627, "area": 50.621537109768276, "bodies": 1, "watertight": false },
+      "front_side_fluid": { "triangles": 1627, "area": 50.621537109768056, "bodies": 1, "watertight": false },
+      "back_side_solid": { "triangles": 1575, "area": 39.25413483520327, "bodies": 25, "watertight": false },
+      "front_side_solid": { "triangles": 1575, "area": 39.25413483520192, "bodies": 25, "watertight": false },
+      "inlet_fluid": { "triangles": 2, "area": 0.69999999, "bodies": 1, "watertight": false },
+      "outlet_fluid": { "triangles": 2, "area": 0.69999999, "bodies": 1, "watertight": false },
+      "symmetry_fluid": { "triangles": 54, "area": 39.19690990000001, "bodies": 27, "watertight": false },
+      "symmetry_solid": { "triangles": 50, "area": 25.000000719999996, "bodies": 25, "watertight": false }
+    }
+  },
+  "invariants": [
+    { "id": "plane-split", "statement": "A(back_side_fluid) + A(back_side_solid) = W·L", "left": ["back_side_fluid", "back_side_solid"], "right": "plane_area", "tolerance": 0.001 },
+    { "id": "front-equals-back", "statement": "A(front_side_fluid) = A(back_side_fluid); A(front_side_solid) = A(back_side_solid)", "pairs": [["front_side_fluid", "back_side_fluid"], ["front_side_solid", "back_side_solid"]], "tolerance": 0.001 },
+    { "id": "fluid-plus-solid", "statement": "V(fluid_zone) + V(solid) = t·W·L, где V(solid) = t·W·L − V(fluid_zone)", "left": ["fluid_zone_volume", "solid_volume"], "right": "plate_volume", "tolerance": 0.001 },
+    { "id": "symmetry-split", "statement": "A(symmetry_fluid) + A(symmetry_solid) = 2·t·L", "left": ["symmetry_fluid", "symmetry_solid"], "right": "double_side_area", "tolerance": 0.001 },
+    { "id": "inlet-outlet", "statement": "A(inlet_fluid) = A(outlet_fluid) = t·W", "values": ["inlet_fluid", "outlet_fluid"], "right": "inlet_area", "tolerance": 0.001 },
+    { "id": "file-count", "statement": "ровно 10 STL с именами из спецификации", "count": 10, "tolerance": 0 },
+    { "id": "fluid-zone-watertight", "statement": "fluid_zone watertight и V = t·W·L − V_solid", "file": "fluid_zone", "tolerance": 0.001 }
+  ],
+  "mesh3d": {
+    "description": "3D-вариант (без extrude): качественная in-plane сетка со слоями на 12 ячейках по толщине",
+    "case": "experiments/exp-029_pseudo2d-slab/case_mm_from_params",
+    "cells": 249404,
+    "faces": 785435,
+    "points": 287872,
+    "layers_extruded": 17760,
+    "layers_total": 17760,
+    "layers_pct": 100.0,
+    "illegal_faces": 0,
+    "max_non_ortho_deg": 48.07394696,
+    "avg_non_ortho_deg": 10.89970917,
+    "max_skewness": 0.5587381288,
+    "min_volume_mm3": 1.440854034e-05,
+    "gate": { "profile": "project", "min_vol_mm3": 1e-06, "verdict": "PASS" },
+    "snappy_seconds_serial": 60.85,
+    "cell_zones": 26,
+    "face_zones": 25,
+    "boundary_patches": 8
+  },
+  "mesh2d": {
+    "description": "двухступенчатый вариант: extrudeMesh одной плоскости на 0.1 мм + splitMeshRegions -cellZones",
+    "source_case": "experiments/exp-029_pseudo2d-slab/case_mm_from_params",
+    "extruded_cells": 21362,
+    "thickness": 0.1,
+    "n_layers": 1,
+    "merge_faces": false,
+    "regions": 26,
+    "fluid": {
+      "cells": 16846,
+      "patches": 30,
+      "max_non_ortho_deg": 47.99128,
+      "avg_non_ortho_deg": 12.68476,
+      "max_skewness": 1.655048,
+      "min_volume_mm3": 6.035125e-05,
+      "gate": "PASS"
+    },
+    "solid_particle_0_0": {
+      "cells": 186,
+      "max_non_ortho_deg": 37.5764,
+      "max_skewness": 0.6136219,
+      "min_volume_mm3": 0.0002419962
+    },
+    "extruded_patch_faces": {
+      "back_side_fluid": 16846,
+      "back_side_solid": 4516,
+      "front_side_fluid": 21362,
+      "front_side_solid": 0,
+      "inlet_fluid": 24,
+      "outlet_fluid": 24,
+      "symmetry_fluid": 1186,
+      "symmetry_solid": 328
+    },
+    "bbox_x": [-0.1032, -0.00320003],
+    "extrude_split_seconds": 3.0
+  },
+  "quality": {
+    "snappy_min_vol_mm3": 1e-07,
+    "gate_min_vol_mm3": 1e-06,
+    "gate_profile": "project"
+  }
+}

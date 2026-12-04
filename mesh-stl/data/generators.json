@@ -464,6 +464,98 @@
         "stl-contract",
         "units-mm"
       ]
+    },
+    {
+      "id": "pseudo2d-slab",
+      "title": "Pseudo-2D plate with half-cylinder channels (exp-029)",
+      "description": "Pseudo-2D package of exp-029: one closed fluid volume plus 9 planar sheets (fluid/solid interface, sides, inlet, outlet, symmetry planes). The 2D mesh is built on these planes and extruded along the plate thickness — mesh them with mesh_build route 'pseudo2d'. The sheet STL are open by design; only fluid_zone.stl is a closed volume.",
+      "script": "@package/generators/pore_cell/gen_pseudo2d_plate.py",
+      "preset": {
+        "dir": "@package/generators/presets/pseudo2d",
+        "default": "slab-holes-exp029.json",
+        "ext": ".json",
+        "include": [
+          "slab-holes*.json"
+        ]
+      },
+      "steps": [
+        {
+          "description": "generate the 10 STL of the package and check its analytic invariants",
+          "args": [
+            "--params-file",
+            "{paramsFile}",
+            "--out-dir",
+            "{outDir}/stl",
+            "--json",
+            "{json}",
+            "--check"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "role": "fluid",
+          "path": "{outDir}/stl/fluid_zone.stl",
+          "qa": true
+        },
+        {
+          "role": "fluid_to_solid",
+          "path": "{outDir}/stl/fluid_to_solid.stl",
+          "qa": false
+        },
+        {
+          "role": "back_side_fluid",
+          "path": "{outDir}/stl/back_side_fluid.stl",
+          "qa": false
+        },
+        {
+          "role": "back_side_solid",
+          "path": "{outDir}/stl/back_side_solid.stl",
+          "qa": false
+        },
+        {
+          "role": "front_side_fluid",
+          "path": "{outDir}/stl/front_side_fluid.stl",
+          "qa": false
+        },
+        {
+          "role": "front_side_solid",
+          "path": "{outDir}/stl/front_side_solid.stl",
+          "qa": false
+        },
+        {
+          "role": "inlet_fluid",
+          "path": "{outDir}/stl/inlet_fluid.stl",
+          "qa": false
+        },
+        {
+          "role": "outlet_fluid",
+          "path": "{outDir}/stl/outlet_fluid.stl",
+          "qa": false
+        },
+        {
+          "role": "symmetry_fluid",
+          "path": "{outDir}/stl/symmetry_fluid.stl",
+          "qa": false
+        },
+        {
+          "role": "symmetry_solid",
+          "path": "{outDir}/stl/symmetry_solid.stl",
+          "qa": false
+        }
+      ],
+      "notes": "The sheet STL are boundaries of the pseudo-2D planes, not volumes — do not watertight-check or mesh them as solids. fluid_zone.stl is the only closed volume and carries the analytic invariants.",
+      "hints": [
+        "pseudo2d-buffer-layers",
+        "pseudo2d-symmetry-surfaces",
+        "pseudo2d-unit-scale"
+      ],
+      "requires": [
+        "cadquery",
+        "trimesh",
+        "numpy"
+      ],
+      "projectScript": "geometry/pore_cell/gen_pseudo2d_plate.py"
     }
   ]
 }

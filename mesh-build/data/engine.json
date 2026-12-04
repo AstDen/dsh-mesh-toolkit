@@ -94,6 +94,102 @@
       ]
     },
     {
+      "id": "pseudo2d",
+      "title": "pseudo-2D from a geometry spec (blockMesh + snappyHexMesh, multi-region)",
+      "when": "a pseudo-2D case can be described by a spec document (plate, holes, layers); the route writes every dictionary and meshes the 3D stack; extrude:true + sourceCase turns a meshed 3D case into the one-cell 2D stack",
+      "software": "OpenFOAM .com 2506/.org 14",
+      "evidence": [
+        "exp-029"
+      ],
+      "requires": [
+        "blockMesh",
+        "snappyHexMesh",
+        "extrudeMesh",
+        "splitMeshRegions"
+      ],
+      "steps": [
+        {
+          "name": "blockMesh",
+          "run": "blockMesh -case {caseDir}",
+          "when": [
+            "blockMesh",
+            "mesh"
+          ],
+          "timeoutMs": 900000
+        },
+        {
+          "name": "surfaceFeatureExtract",
+          "when": [
+            "featuresLegacy",
+            "mesh"
+          ],
+          "run": "surfaceFeatureExtract -case {caseDir}"
+        },
+        {
+          "name": "surfaceFeatures",
+          "when": [
+            "featuresNew",
+            "mesh"
+          ],
+          "run": "surfaceFeatures -case {caseDir}"
+        },
+        {
+          "name": "decomposePar",
+          "run": "decomposePar -force -case {caseDir}",
+          "when": [
+            "parallel",
+            "mesh"
+          ],
+          "timeoutMs": 900000
+        },
+        {
+          "name": "snappyHexMesh-parallel",
+          "run": "mpirun --allow-run-as-root -np {np} snappyHexMesh -parallel -overwrite -case {caseDir}",
+          "when": [
+            "parallel",
+            "mesh"
+          ],
+          "timeoutMs": 14400000
+        },
+        {
+          "name": "snappyHexMesh",
+          "run": "snappyHexMesh -overwrite -case {caseDir}",
+          "when": [
+            "serial",
+            "mesh"
+          ],
+          "timeoutMs": 14400000
+        },
+        {
+          "name": "reconstructParMesh",
+          "run": "reconstructParMesh -constant {mergeTol} -case {caseDir}",
+          "when": [
+            "parallel",
+            "mesh"
+          ],
+          "timeoutMs": 1800000
+        },
+        {
+          "name": "extrudeMesh",
+          "when": "extrude",
+          "cwd": "{sourceCase}",
+          "run": "extrudeMesh -case {caseDir}",
+          "timeoutMs": 900000
+        },
+        {
+          "name": "splitMeshRegions",
+          "when": "extrude",
+          "run": "splitMeshRegions -cellZones -overwrite -case {caseDir}",
+          "timeoutMs": 1800000
+        }
+      ],
+      "failures": [
+        "`Entry 'solver' not found in ... snapControls` — type castellatedBufferLayer needs the _meshMotionSolver block",
+        "invalid number in blockMeshDict — a spec value reached the writer as NaN/undefined",
+        "`locationsInMesh` point outside the mesh — the spec units disagree with the STL units (mm vs m)"
+      ]
+    },
+    {
       "id": "cfmesh",
       "title": "cfMesh cartesianMesh (robust hex mesh)",
       "when": "complex geometry where snap is unstable; a hex mesh without layers is needed",

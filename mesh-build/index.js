@@ -8,7 +8,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import {
   PACKAGE_ROOT, PKG_VERSION, displayPath, diskVersion, executionCwd, expandStlInputs, jsonSafe,
@@ -30,6 +30,7 @@ import { applyRoleAssignments, applyRetype, listCaseRegions, planRetype } from '
 import { loadAdvice, planRevision } from './lib/revise.js'
 import { caseCellSize, computeFirstLayer, yPlusFromThickness } from './lib/firstlayer.js'
 import { buildHandoff, qualityFromGate, readHandoff, writeHandoff } from '../sim-core/lib/handoff.js'
+import { interview as pseudo2dInterview } from './lib/pseudo2d-interview.js'
 import { ensureToolkit } from '../sim-core/lib/toolkit.js'
 import {
   buildCaseManifest, buildMeshPassport, passportFreshness, readMeshPassport,
@@ -44,6 +45,7 @@ import { readStlBboxMm } from './lib/precheck.js'
 import { cfmeshUnitsProblem, domainPatchProblem } from './lib/precheck.js'
 import { runDelivery } from './lib/deliver.js'
 import { SKILL } from './lib/skill.js'
+import { PSEUDO2D_SURFACES, buildPseudo2dCase, describeSpec, specFromDocument, stripToFluidRegion } from './lib/pseudo2d.js'
 
 export const name = 'mesh-build'
 export const version = PKG_VERSION
@@ -251,6 +253,49 @@ export function apply(ctx, rawConfig) {
   })
 
   register({
+    name: 'mesh_interview',
+    description: 'Turn a description of a pseudo-2D plate into a spec: layers as bands of the plate '
+      + 'height (fromMm/toMm are CENTRES of the first/last row, the layer is one diameter of bodies), '
+      + 'a z window (startMm/endMm are body centres), or a diameter function / random radii. Returns the next '
+      + 'questions, the spec for mesh_build, a side view (SVG) and every refusal: bodies in pseudo-2D never touch. '
+      + 'Call it with the answers you already have; call it with the full document to get it validated.',
+    parameters: {
+      document: {
+        type: 'object',
+        description: 'The interview document so far: { task, plate{thicknessMm,lengthMm,widthMm}, '
+          + 'holes{shape,angleDeg,minGapMm,layers[{fromMm,toMm,startMm,endMm,diameterMm,gapMm,pitchZm,inside}]}, '
+          + 'mesh{background}, quality{snappyMinVolMm3}, extrusion{thicknessMm} }.',
+        additionalProperties: true,
+      },
+      answers: {
+        type: 'object',
+        description: 'Flat answers merged into the document, e.g. {"layer.0.diameterMm": 1.0, '
+          + '"plate.widthMm": 12, "mesh.background": "2 6 40"}.',
+        additionalProperties: true,
+      },
+      maxSteps: { type: 'number', description: 'How many questions to return (default 5).' },
+      drawing: { type: 'boolean', description: 'Return the side view SVG (default true).' },
+    },
+    async execute(args) {
+      const result = pseudo2dInterview(args.document ?? {}, {
+        answers: args.answers ?? {},
+        maxSteps: args.maxSteps ?? 5,
+      })
+      if (args.drawing === false && result.drawing) {
+        result.drawing = { bodies: result.drawing.bodies, svg: null }
+      }
+      result.next = result.ready
+        ? [
+          'write the STL: stl_generate({ family: "pseudo2d-slab", preset, params: spec })',
+          'mesh_build({ route: "pseudo2d", caseDir: "experiments/exp-NNN/case", spec, stl: [10 STL] })',
+          'then mesh_build({ extrude: true, sourceCase: <3D case>, caseDir: <2D case> }) for the side view',
+        ]
+        : ['pass answers and call mesh_interview again']
+      return result
+    },
+  })
+
+  register({
     name: 'mesh_build',
     description: 'Build a volume mesh along a declared route (snappy | cfmesh | gmsh | check). '
       + 'With scaffold:true it writes a verified snappy case from STL + domain — the case and STL are in METERS, '
@@ -259,6 +304,10 @@ export function apply(ctx, rawConfig) {
     parameters: {
       route: { type: 'string', description: 'Route id from data/engine.json: snappy, cfmesh, gmsh, check.' },
       caseDir: { type: 'string', description: 'Case directory (relative to the project root or absolute inside it).' },
+      spec: { type: 'object', additionalProperties: true, description: 'pseudo-2D spec document (plate, holes, mesh, quality, extrusion) or a preset with the same block; the route writes blockMeshDict/snappyHexMeshDict/fvSchemes/fvSolution/meshQualityDict/surfaceFeatureExtractDict from it. Defaults route to "pseudo2d".' },
+      extrude: { type: 'boolean', description: 'Second stage of the pseudo-2D route: extrude a meshed 3D case (sourceCase) into caseDir as a one-cell stack and split its cellZones into regions. Needs system/extrudeMeshDict in the target — a spec writes it, otherwise it is copied from the source case.' },
+      sourceCase: { type: 'string', description: 'extrude:true — the meshed 3D case to extrude from. The extrudeMesh step runs with cwd there, so `sourceCase "."` inside extrudeMeshDict resolves to it (N4).' },
+      empty: { type: 'boolean', description: 'With extrude:true — keep only the fluid region and retype the two plate faces to `empty`, giving a genuine 2D (one-cell) mesh without solid regions.' },
       scaffold: { type: 'boolean', description: 'Write a runnable snappy case first (requires stl + scaffoldOptions.domainMin/domainMax/cellSize or cells/locationInMesh).' },
       stl: { type: 'array', items: { type: 'string' }, description: 'STL file(s). Scaffold: surfaces named after file stems. Existing case: copied into constant/triSurface.' },
       scaffoldOptions: { type: 'object', additionalProperties: true, description: 'snappy scaffold: domainMin/domainMax (meters) or domain {type: external|internal|wrap, margins{upstream,downstream,lateral,vertical_top,vertical_bottom}, sizeFactor, flowAxis} derived from the STL bbox; cells [nx,ny,nz] or cellSize (m) or targetCells; locationInMesh [x,y,z]|[{point,name}], refinementLevels {surfaceName:level}, defaultLevel, layerSurfaces [name], nLayers, symmetryDomain, minVol, maxNonOrtho, assumeUnits (skip the unit-suspicion question).' },
@@ -276,7 +325,7 @@ export function apply(ctx, rawConfig) {
       openfoam: { type: 'string', description: 'OpenFOAM installation id from sim-project.json (foam.installations, e.g. "org14" or "com2606") or an absolute bashrc path. Omit for the profile default.' },
     },
     async execute(args, config) {
-      if (!args.route) {
+      if (!args.route && !args.spec) {
         return {
           configured: true,
           routes: catalogRoutes(engine),
@@ -285,8 +334,18 @@ export function apply(ctx, rawConfig) {
           next: 'mesh_build({ route: "<id>", caseDir: "..." })',
         }
       }
-      const route = routeById(args.route)
-      const caseDir = resolveCase(config, args, { mustExist: args.scaffold !== true && args.dryRun !== true })
+      const route = routeById(args.route ?? 'pseudo2d')
+      const sourceCase = args.sourceCase ? resolveProjectPath(config, String(args.sourceCase)) : null
+      if (args.extrude === true && !sourceCase) {
+        return {
+          ok: false,
+          phase: 'inputs',
+          tool: 'mesh_build',
+          error: 'extrude:true needs sourceCase (the meshed 3D case)',
+          next: ['mesh_build({ route: "pseudo2d", caseDir: "<2d case>", sourceCase: "<3d case>", extrude: true })'],
+        }
+      }
+      const caseDir = resolveCase(config, args, { mustExist: args.scaffold !== true && args.dryRun !== true && !args.spec && args.extrude !== true })
       // expandStlInputs returns { files, missing } — keep the array, the object is not a path list
       const { files: stlInputs, missing: stlMissing } = expandStlInputs(config, args.stl ?? [])
       if (stlMissing.length) {
@@ -297,6 +356,84 @@ export function apply(ctx, rawConfig) {
           error: 'STL not found',
           missing: stlMissing.map((p) => displayPath(config, p)),
           next: 'pass stl: ["<path>.stl"] with paths relative to the project root (or absolute inside it)',
+        }
+      }
+      // --- a pseudo-2D spec document: write every dictionary from the geometry description ---
+      // The route is then plain blockMesh + snappyHexMesh; the spec is the contract, not a template.
+      let specSummary = null
+      if (args.spec) {
+        const specDoc = args.spec.geometry || args.spec.bodies ? args.spec : specFromDocument(args.spec)
+        if (stlInputs.length === 0 && !args.dryRun && args.extrude !== true) {
+          return {
+            ok: false,
+            phase: 'inputs',
+            tool: 'mesh_build',
+            error: 'spec needs the STL package',
+            next: ['pass stl: ["<out>/stl/*.stl"] (10 files from stl_generate, family pseudo2d-slab)'],
+          }
+        }
+        try {
+          if (args.dryRun) {
+            const temp = mkdtempSync(join(tmpdir(), 'mesh-build-spec-'))
+            try { specSummary = describeSpec(buildPseudo2dCase(specDoc, temp).spec) } finally {
+              rmSync(temp, { recursive: true, force: true })
+            }
+          } else {
+            const triDir = join(caseDir, 'constant', 'triSurface')
+            mkdirSync(triDir, { recursive: true })
+            for (const src of stlInputs) copyFileSync(src, join(triDir, basename(src)))
+            const missing = PSEUDO2D_SURFACES
+              .map((s) => `${s.name}.stl`)
+              .filter((f) => !existsSync(join(triDir, f)))
+            if (missing.length) {
+              return {
+                ok: false,
+                phase: 'inputs',
+                route: route.id,
+                caseDir: displayPath(config, caseDir),
+                error: 'the pseudo-2D package is incomplete',
+                missing,
+                next: ['regenerate the package with stl_generate({ family: "pseudo2d-slab" }) and pass all ten .stl'],
+              }
+            }
+            const built = buildPseudo2dCase(specDoc, caseDir)
+            specSummary = describeSpec(built.spec)
+          }
+        } catch (error) {
+          return {
+            ok: false,
+            phase: 'spec',
+            route: route.id,
+            caseDir: displayPath(config, caseDir),
+            error: error.message,
+            next: ['check the spec document (plate, holes, mesh, quality); see mesh_hints topic "pseudo2d-spec"'],
+          }
+        }
+      }
+      // --- extrude stage without a spec: the target only needs system/; take it from the 3D case (N3) ---
+      let extrudeCopied = []
+      if (args.extrude === true && !args.spec) {
+        if (args.dryRun !== true) {
+          mkdirSync(join(caseDir, 'system'), { recursive: true })
+          for (const dict of ['controlDict', 'fvSchemes', 'fvSolution', 'decomposeParDict', 'extrudeMeshDict']) {
+            const target = join(caseDir, 'system', dict)
+            if (existsSync(target)) continue
+            const source = join(sourceCase, 'system', dict)
+            if (!existsSync(source)) continue
+            copyFileSync(source, target)
+            extrudeCopied.push(`system/${dict}`)
+          }
+        }
+        if (!existsSync(join(caseDir, 'system', 'extrudeMeshDict'))) {
+          return {
+            ok: false,
+            phase: 'inputs',
+            route: route.id,
+            caseDir: displayPath(config, caseDir),
+            error: 'extrude:true needs system/extrudeMeshDict in the target case',
+            next: ['pass the spec (it writes extrudeMeshDict with mergeFaces false)',
+              'or copy the meshed 3D case system/extrudeMeshDict into the target system/'],
+          }
         }
       }
       if (args.scaffold === true && stlInputs.length === 0) {
@@ -317,6 +454,7 @@ export function apply(ctx, rawConfig) {
         ...args,
         np,
         splitRegions,
+        sourceCase: sourceCase ?? '',
         stl: stlInputs,
         msh: args.msh ? resolveProjectPath(config, String(args.msh)) : '',
         gmshScript: args.gmshScript ? resolveProjectPath(config, String(args.gmshScript)) : '',
@@ -379,10 +517,13 @@ export function apply(ctx, rawConfig) {
         if (args.scaffold !== true && !existsSync(caseDir)) {
           problems = [`case directory not found: ${displayPath(config, caseDir)} — this route runs in an existing case`, ...problems]
         }
-        if (preview) {
-          // the scaffold itself writes these two dictionaries
+        if (preview || specSummary) {
+          // the scaffold / the spec writer produces these dictionaries itself
           problems = problems.filter((p) => !p.startsWith('missing system/blockMeshDict')
             && !p.startsWith('missing system/snappyHexMeshDict'))
+        }
+        if (specSummary) {
+          problems = problems.filter((p) => !p.startsWith('case directory not found'))
         }
         const plan = planRoute(route, ctx).map((step) => ({
           index: step.index,
@@ -397,6 +538,9 @@ export function apply(ctx, rawConfig) {
           version: versionBlock(),
           route: route.id,
           caseDir: displayPath(config, caseDir),
+          spec: specSummary,
+          extrude: args.extrude === true ? { sourceCase: displayPath(config, sourceCase), copied: extrudeCopied } : null,
+        empty: stripped,
           requires: route.requires ?? [],
           problems,
           caps: capsSummary(ctx.features?.caps ?? probeCaps(config)),
@@ -460,11 +604,16 @@ export function apply(ctx, rawConfig) {
       const started = Date.now()
       const routeResult = await runRoute(config, route, runArgs, caseDir)
       const caps = probeCaps(config)
+      const stripped = args.empty === true
+        ? stripToFluidRegion(caseDir, { fluidName: 'fluid' })
+        : null
       const payload = {
         version: versionBlock(),
         ok: routeResult.ok,
         route: route.id,
         caseDir: displayPath(config, caseDir),
+        spec: specSummary,
+        extrude: args.extrude === true ? { sourceCase: displayPath(config, sourceCase), copied: extrudeCopied } : null,
         durationMs: Date.now() - started,
         steps: routeResult.steps,
         written,
@@ -792,6 +941,7 @@ export function apply(ctx, rawConfig) {
       openfoam: { type: 'string', description: 'OpenFOAM installation id or an absolute bashrc path (needed for recheck only).' },
     },
     async execute(args, config) {
+
       const caseDir = resolveCase(config, args, { mustExist: true, hint: 'mesh_patch_types edits an existing mesh' })
       const regions = listCaseRegions(caseDir)
       if (!regions.length) return { error: `no constant/polyMesh/boundary in ${displayPath(config, caseDir)}` }
@@ -943,6 +1093,7 @@ export function apply(ctx, rawConfig) {
       openfoam: { type: 'string', description: 'OpenFOAM installation id or an absolute bashrc path.' },
     },
     async execute(args, config) {
+
       const caseDir = resolveCase(config, args, { mustExist: true, hint: 'mesh_revise needs an existing case with handoff.json' })
       let feedback = args.feedback ?? null
       if (!feedback && args.feedbackFile) {
@@ -1253,6 +1404,7 @@ export function apply(ctx, rawConfig) {
       openfoam: { type: 'string', description: 'OpenFOAM installation id from sim-project.json (foam.installations, e.g. "org14" or "com2606") or an absolute bashrc path. Omit for the profile default.' },
     },
     async execute(args, config) {
+
       const caseDir = resolveCase(config, args, { mustExist: true, hint: 'mesh_check needs a built case with constant/polyMesh' })
       if (!existsSync(join(caseDir, 'constant'))) {
         return { error: `no constant/ directory in ${displayPath(config, caseDir)}` }

@@ -72,6 +72,9 @@ export function makeContext(config, args, caseDir) {
     msh: args.msh ? String(args.msh) : '',
     gmshScript: args.gmshScript ? String(args.gmshScript) : '',
     gmshArgs: Array.isArray(args.gmshArgs) ? args.gmshArgs.map(String) : [],
+    // The extrude step runs with cwd = the 3D case and writes into {caseDir}; `sourceCase "."` in
+    // extrudeMeshDict is resolved against that cwd (plan N4), never against the target.
+    sourceCase: args.sourceCase ? resolve(String(args.sourceCase)) : '',
     features,
     mergeTol: features.mergeTol === true,
   }
@@ -79,6 +82,8 @@ export function makeContext(config, args, caseDir) {
 
 function enabled(when, ctx) {
   const { args, np } = ctx
+  // A step may require several conditions: ["serial", "mesh"] = serial AND a 3D run.
+  if (Array.isArray(when)) return when.every((condition) => enabled(condition, ctx))
   switch (when ?? 'always') {
     case 'always': return true
     case 'blockMesh': return args.skipBlockMesh !== true
@@ -99,6 +104,10 @@ function enabled(when, ctx) {
         && (args.scaffold === true || existsSync(join(ctx.caseDir, 'system', 'surfaceFeaturesDict')))
       return wanted && ctx.features?.surfaceFeatures === true
     }
+    // `mesh` = the 3D meshing half of the route; an extrude-only call (extrude:true) supplies the
+    // source case and runs only the extrusion steps.
+    case 'mesh': return args.extrude !== true
+    case 'extrude': return args.extrude === true
     case 'parallel': return np > 1
     case 'parallelMergeTol': return np > 1 && ctx.mergeTol === true
     case 'parallelNoMergeTol': return np > 1 && ctx.mergeTol === false
@@ -124,6 +133,7 @@ export function renderCommand(template, ctx) {
   return String(template).replace(/\{([A-Za-z0-9_]+)\}/g, (match, key) => {
     switch (key) {
       case 'caseDir': return q(ctx.caseDir)
+      case 'sourceCase': return ctx.sourceCase ? q(ctx.sourceCase) : ''
       case 'np': return String(ctx.np)
       case 'msh': return ctx.msh ? q(ctx.msh) : ''
       case 'python': return q(ctx.config.python)
@@ -133,6 +143,11 @@ export function renderCommand(template, ctx) {
       default: throw new Error(`unknown route placeholder {${key}}`)
     }
   })
+}
+
+/** A step's working directory: raw path, never quoted (it goes to spawn's cwd). */
+function renderCwd(template, ctx) {
+  return String(template).replace(/\{(caseDir|sourceCase)\}/g, (m, key) => (key === 'caseDir' ? ctx.caseDir : ctx.sourceCase))
 }
 
 /** Steps that will run for this context (planning only, no execution). */
@@ -149,10 +164,22 @@ export function preflight(config, route, args, caseDir) {
     if (!existsSync(join(caseDir, 'constant'))) problems.push(`no constant/ in ${displayPath(config, caseDir)}`)
     return problems
   }
-  if (args.skipBlockMesh !== true && route.id === 'snappy' && !existsSync(join(caseDir, 'system', 'blockMeshDict'))) {
+  if (args.extrude === true) {
+    // Two-stage run: the 3D case supplies the mesh, the target only needs the extrusion dictionaries.
+    if (!args.sourceCase) problems.push('extrude:true needs sourceCase (the meshed 3D case)')
+    for (const dict of ['extrudeMeshDict', 'fvSchemes', 'fvSolution', 'controlDict']) {
+      if (!existsSync(join(caseDir, 'system', dict))) problems.push(`extrude:true needs system/${dict} in the target case`)
+    }
+    if (args.sourceCase && !existsSync(join(args.sourceCase, 'constant', 'polyMesh'))) {
+      problems.push(`sourceCase has no constant/polyMesh: ${displayPath(config, args.sourceCase)}`)
+    }
+    return problems
+  }
+  const snappyLike = route.id === 'snappy' || route.id === 'pseudo2d'
+  if (args.skipBlockMesh !== true && snappyLike && !existsSync(join(caseDir, 'system', 'blockMeshDict'))) {
     problems.push('missing system/blockMeshDict (needed unless skipBlockMesh:true)')
   }
-  if (route.id === 'snappy' && !existsSync(join(caseDir, 'system', 'snappyHexMeshDict'))) {
+  if (snappyLike && !existsSync(join(caseDir, 'system', 'snappyHexMeshDict'))) {
     problems.push('missing system/snappyHexMeshDict')
   }
   if (route.id === 'cfmesh' && !existsSync(join(caseDir, 'system', 'meshDict'))) {
@@ -191,8 +218,10 @@ export function runRoute(config, route, args, caseDir) {
   const executed = []
   for (const step of planRoute(route, ctx)) {
     const command = renderCommand(step.run, ctx)
+    const cwd = step.cwd ? renderCwd(step.cwd, ctx) : caseDir
+    if (step.cwd && !cwd) throw new Error(`engine.json: step ${step.name} has cwd "${step.cwd}" but no sourceCase was given`)
     const result = runBash(command, {
-      cwd: caseDir,
+      cwd,
       timeoutMs: Math.max(1000, Number(step.timeoutMs) || config.timeoutMs),
       openfoamBashrc: config.openfoamBashrc,
     })

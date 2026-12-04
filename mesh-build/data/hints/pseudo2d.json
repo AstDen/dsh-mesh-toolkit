@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "topic": "pseudo-2d",
+  "cards": [
+    {
+      "id": "pseudo2d-buffer-layers",
+      "title": "Pseudo-2D = thin slab + symmetry planes + castellatedBufferLayer (not a one-cell empty mesh)",
+      "topics": [
+        "pseudo2d",
+        "slab",
+        "bufferLayers",
+        "castellatedBufferLayer",
+        "symmetry",
+        "snappy"
+      ],
+      "status": "verified",
+      "when": "a quasi-2D case needs near-wall resolution on the slab planes themselves, or the geometry is a thin plate with inclined channels",
+      "statement": "A pseudo-2D case is a thin slab (3 cells across the thickness) whose two large planes are `symmetry` patches, meshed with `type castellatedBufferLayer` and `addBufferLayers true` on the fluid→solid surface. Buffer layers then grow from the slab planes inward and from the obstacle surface, so both the in-plane flow and the through-thickness wall shear are resolved. It is not the same as a one-cell-thick `empty` mesh.",
+      "recipe": [
+        "blockMeshDict: scale 1, hex (3 6 202) across a 0.5 x 1.4 x 64.2 mm domain, patch `world` type patch",
+        "snappyHexMeshDict: castellatedMeshControls { type castellatedBufferLayer; nCellsBetweenLevels 1; }",
+        "_meshMotionSolver { solver displacementPointSmoothing; pointSmoother laplacian; nPointSmootherIter 10; } and ${_meshMotionSolver} inside snapControls, otherwise `Entry 'solver' not found in ... snapControls`",
+        "refinementSurfaces: the slab planes / ends / sides get patchInfo { type symmetry; }, the obstacle surface patchInfo { type wall; } addBufferLayers true",
+        "locationsInMesh: one point per zone, named fluid + one per particle; the names become cellZones (suffix _0) and faceZones <surface>_to_<zone>",
+        "optional: splitMeshRegions -cellZones -overwrite to separate fluid and solid regions"
+      ],
+      "evidence": [
+        "exp-029: 25 inclined cylinders d=2 mm in a 0.5 mm plate -> 249404 cells, 26 cellZones, 25 faceZones, layers 17760/17760 (100 %), maxNonOrtho 48.20 deg, project gate PASS"
+      ],
+      "appliesTo": [
+        "mesh_build snappy",
+        "scaffold",
+        "mesh_check"
+      ]
+    },
+    {
+      "id": "pseudo2d-unit-scale",
+      "title": "snappy layer growth is unit-scale sensitive: the same dictionary gives 100 % in mm and 99.76 % in m",
+      "topics": [
+        "pseudo2d",
+        "units",
+        "scale",
+        "layers",
+        "minVol",
+        "mergeTolerance",
+        "minThickness"
+      ],
+      "status": "verified",
+      "when": "the case is a micrometre-scale slab (cells of a few micrometres) and the layer step loses a handful of faces or reports one illegal face",
+      "statement": "With dimensionally equivalent dictionaries, the same case gives 17760/17760 layers and 0 illegal faces when the case units are millimetres, but 17718/17760 (99.76 %) and one face above 65 deg when the case is rescaled to metres. At micrometre scale the absolute snappy tolerances (minThickness, minVol, minTetQuality, mergeTolerance, meshQualityControls) reach the same order as the layer geometry, so the last 0.2 % of layers is decided by those numbers, not by the physics.",
+      "recipe": [
+        "prefer building the case in the units of the geometry (usually mm) and scale the finished polyMesh with transformPoints -scale if a metre case is needed",
+        "if the case must be in metres, rescale every absolute value with the geometry: minVol and minTetQuality by 1e-9, minThickness and mergeTolerance by 1e-3, minArea by 1e-6, minEdgeLength by 1e-3",
+        "check with mesh_check: `Extruding X out of Y faces` must be 99 %+ and `Finished meshing without any errors`"
+      ],
+      "evidence": [
+        "exp-029 case_of_mm (mm, v2506): 53280 added cells, 0 faces in error, 249404 cells, 48.20346 deg, gate PASS",
+        "exp-029 case_of_serial (m, v2506, same dicts): 52614 added cells, 1 face > 65 deg, 248738 cells, 66.04019874 deg, gate FAIL (4 faces > 60)",
+        "all 36 scalars of snappyHexMeshDict compared: only minThickness (0.0001 mm vs 1e-7 m) and mergeTolerance (1E-6 mm vs 1e-9 m) differ, both dimensionally equal"
+      ],
+      "improves": [
+        "layer coverage",
+        "illegal faces",
+        "max non-orthogonality",
+        "gate verdict"
+      ],
+      "appliesTo": [
+        "mesh_build snappy",
+        "scaffold",
+        "mesh_check"
+      ]
+    },
+    {
+      "id": "pseudo2d-layers-zone-regex",
+      "title": "layers{} must match the faceZone regex, not the STL surface name",
+      "topics": [
+        "pseudo2d",
+        "layers",
+        "faceZone",
+        "locationsInMesh",
+        "snappy"
+      ],
+      "status": "verified",
+      "when": "layers do not grow at all on a multi-zone snappy case (Extruding 0 out of N faces)",
+      "statement": "In a multi-zone case the wall faces belong to faceZones named from locationsInMesh (`fluid_to_solid_particle_15_0`), not to a patch named after the STL. A `layers` entry written with the STL name (`fluid_to_solid`) matches nothing and no layer is extruded; the pattern must be `\"fluid_to_solid_particle.*\"`.",
+      "recipe": [
+        "addLayersControls { layers { \"fluid_to_solid_particle.*\" { nSurfaceLayers 3; } } }",
+        "keep relativeSizes true with finalLayerThickness 1 and minThickness in case units",
+        "set meshShrinker displacementMotionSolver and displacementPointSmoothingCoeffs { nPointSmootherIter 100; }",
+        "nLayerIter 50 and nRelaxedIter 20 keep the layer pass going long enough at a tight spot"
+      ],
+      "evidence": [
+        "exp-029: reference dictionary uses the regex form, scaffold writes the exact surface name -> no layers"
+      ],
+      "appliesTo": [
+        "scaffold",
+        "mesh_build snappy"
+      ]
+    },
+    {
+      "id": "pseudo2d-geometry-scale",
+      "title": "A missing per-surface `scale` builds a mesh with no obstacle patches and the quality gate still PASSes",
+      "topics": [
+        "pseudo2d",
+        "scale",
+        "snappy",
+        "silent",
+        "gate"
+      ],
+      "status": "verified",
+      "when": "STL is in millimetres and the case is in metres; the mesh builds fast and looks suspiciously clean",
+      "statement": "If a `geometry` entry omits `scale 0.001`, snappy searches for surfaces 1000x larger than the domain, finds none, and returns a clean mesh with only the blockMesh-derived patches. mesh_check then reports maxNonOrtho 3.8 deg and PASS — a valid mesh of the wrong problem. Patch count against refinementSurfaces is the only reliable check.",
+      "recipe": [
+        "write `name` and `scale 0.001` in every geometry{} entry when the case is in metres and the STL in mm",
+        "after meshing, count patches: every refinementSurfaces entry must exist, plus the blockMesh patch",
+        "run mesh_surface_check (bbox/area/volume against the STL) before accepting the mesh"
+      ],
+      "evidence": [
+        "exp-029: without scale -> 232704 cells, patches world/back_side_fluid/inlet_fluid/symmetry_fluid only, mesh_check PASS at 3.84 deg"
+      ],
+      "improves": [
+        "gate verdict",
+        "geometry fidelity"
+      ],
+      "appliesTo": [
+        "scaffold",
+        "mesh_build snappy",
+        "mesh_check"
+      ]
+    },
+    {
+      "id": "pseudo2d-world-patch-sanity",
+      "title": "`patch \"world\" is missing` is not an error on a multi-zone pseudo-2D mesh",
+      "topics": [
+        "pseudo2d",
+        "sanity",
+        "world",
+        "mesh_build",
+        "falseNegative"
+      ],
+      "status": "verified",
+      "when": "mesh_build returns ok:false although snappy finished without errors and the zones are present",
+      "statement": "The background patch `world` is consumed by the refinement surfaces (the last one takes the remaining faces), so a correct multi-zone pseudo-2D mesh has no patch named `world`. mesh_build treats that as `locationInMesh landed inside the solid body` and returns ok:false even though the mesh matches the reference bit for bit.",
+      "recipe": [
+        "treat the build as OK when every locationsInMesh name produced a cellZone and every refinementSurfaces entry produced a patch",
+        "do not assume the blockMesh patch name survives castellation"
+      ],
+      "appliesTo": [
+        "mesh_build snappy"
+      ]
+    },
+    {
+      "id": "pseudo2d-symmetry-surfaces",
+      "title": "Slab planes, ends and sides are `symmetry` inside snappy; no flow patches are needed",
+      "topics": [
+        "pseudo2d",
+        "symmetry",
+        "patchInfo",
+        "mesh_check"
+      ],
+      "status": "verified",
+      "when": "preparing a pseudo-2D slab whose physics comes later (a segment of a long channel)",
+      "statement": "Declaring all outer surfaces `symmetry` keeps snapping flat and gives correct zone faces; the mesh then has no inlet/outlet and every patch is symmetry, which is expected for a slab cut out of a longer domain. mesh_check warns about that — it is not a mesh defect.",
+      "recipe": [
+        "patchInfo { type symmetry; } on planes, ends and sides; wall only on the fluid->solid surface",
+        "after meshing, retype only if the target requires flow boundaries (changeDictionary / boundary edit), see exp-006",
+        "ignore the mesh_check hint that proposes retyping every symmetry patch as wall"
+      ],
+      "evidence": [
+        "exp-029: 8 symmetry patches, 0 wall faces, mesh passes the project gate; reference does the same"
+      ],
+      "appliesTo": [
+        "scaffold",
+        "mesh_check"
+      ]
+    },
+    {
+      "id": "pseudo2d-parallel-nondeterminism",
+      "title": "Parallel layer cell count varies by partition; scotch can also cross cellZones",
+      "topics": [
+        "pseudo2d",
+        "decomposePar",
+        "scotch",
+        "determinism",
+        "checkCoupledFaceZones"
+      ],
+      "status": "verified",
+      "when": "the same case gives 248724 / 248738 / 248743 / 248747 layer cells on repeat runs, or snappy dies in checkCoupledFaceZones",
+      "statement": "Layer addition depends on the decomposition: with the same dictionaries the layer cell count moved by 23 cells (unbalance 0.0085...0.0099), and scotch once split a faceZone so that `Face 3397 in zone fluid_to_solid_particle_15_0 is also in zone` raised `Cannot dereference nullptr at index 30 in range [0,25)` in meshRefinement::checkCoupledFaceZones. Snapping itself reproduced exactly (196124 cells every run).",
+      "recipe": [
+        "for a reproducible number, run snappy serially (np 1) — 80 s vs 24 s for this case",
+        "or keep the decomposeParDict and accept +-30 cells on the layer step",
+        "if checkCoupledFaceZones throws, restore constant/polyMesh from a saved copy and rerun (np 1 first)"
+      ],
+      "appliesTo": [
+        "mesh_build snappy"
+      ]
+    },
+    {
+      "id": "pseudo2d-two-stage-extrude",
+      "title": "One-cell pseudo-2D: extrude one plane of a 3D mesh (mergeFaces false), then split regions",
+      "topics": [
+        "pseudo2d",
+        "oneCell",
+        "extrudeMesh",
+        "quasi2D",
+        "splitMeshRegions",
+        "mergeFaces",
+        "monostabilization"
+      ],
+      "status": "verified",
+      "when": "the target mesh must be exactly one cell thick across the slab (e.g. 0.1 mm) and must keep the solid regions — a monostabilization plate; a one-cell mesh cannot be meshed by snappy directly without slivers",
+      "statement": "Build the full 3D mesh first (symmetry planes + castellatedBufferLayer), then extrude ONE boundary plane with extrudeMesh {constructFrom patch; nLayers 1; thickness t; mergeFaces false} and split the cellZones into regions. The extruded slab inherits the in-plane resolution, the wall layers and the faceZones: it reproduces the reference folder 4/ exactly — 21362 cells and 8 patches, then 26 regions with 16846 fluid cells, maxNonOrtho 47.99 deg, gate PASS.",
+      "recipe": [
+        "system/extrudeMeshDict: constructFrom patch; sourceCase \".\"; sourcePatches (back_side_fluid back_side_solid); exposedPatchName front_side_fluid; extrudeModel linearNormal; nLayers 1; expansionRatio 1.0; linearNormalCoeffs { thickness 0.1; } mergeFaces false;",
+        "run it from the 3D case with the target passed as -case: (cd case_3d && extrudeMesh -case ../case_2d) — sourceCase \".\" resolves to the current directory, not to -case",
+        "the target case needs system/controlDict (plus fvSchemes/fvSolution for checkMesh and parallel), otherwise FOAM FATAL ERROR: cannot find file .../system/controlDict",
+        "splitMeshRegions -cellZones -overwrite -> fluid + one region per solid cellZone; before the split the patch counts must be 16846 / 4516 / 21362 / 0 / 24 / 24 / 1186 / 328",
+        "verify with mesh_check({caseDir: <absolute path>, regions: ['fluid','solid_particle_0_0'], minVol: 1e-6}) — project profile PASS at maxNonOrtho 47.99 deg"
+      ],
+      "evidence": [
+        "exp-029 / case_mm_2d: 21362 cells, 8 patches, 26 regions; all 26 region cell counts and all 30 fluid patch face counts identical to the reference folder 4/; mesh_check project PASS (fluid 47.99 deg / skew 1.655 / minVol 6.04e-05 mm3)"
+      ],
+      "improves": "mesh_build has no extrude step at all (route ops lists topoSet/subsetMesh/createPatch/createBaffles/... but not extrudeMesh), and openfoam_run always runs inside one case dir, so source!=target cannot be expressed — this second stage is still run by hand",
+      "appliesTo": [
+        "mesh-build"
+      ]
+    }
+  ]
+}
